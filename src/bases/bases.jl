@@ -698,13 +698,18 @@ layout_broadcasted(lays::Tuple{ExpansionLayout,AbstractWeightedBasisLayout}, ::t
 broadcastmulcommutes(::AbstractQuasiArray{<:Number}, ::AbstractQuasiArray{<:Number}) = true
 broadcastmulcommutes(_, _) = false
 
+# whether fP == basis(fP) * coefficients(fP), where the coefficients may be an operator, e.g. a banded multiplication matrix
+isbasistimes(::ExpansionLayout, _) = true
+isbasistimes(::ApplyLayout{typeof(*)}, fP) = length(arguments(fP)) == 2 && MemoryLayout(first(arguments(fP))) isa AbstractBasisLayout
+isbasistimes(_, _) = false
+
 function expansion_broadcasted_mul_weighted(f, wP)
     axes(f,1) == axes(wP,1) || throw(DimensionMismatch())
     w = weight(wP)
     broadcastmulcommutes(f, w)|| return layout_broadcasted((MemoryLayout(f), UnknownLayout()), *, f, wP)
     P = unweighted(wP)
     fP = f .* P
-    MemoryLayout(fP) isa ExpansionLayout || return layout_broadcasted((MemoryLayout(f), UnknownLayout()), *, f, wP)
+    isbasistimes(MemoryLayout(fP), fP) || return layout_broadcasted((MemoryLayout(f), UnknownLayout()), *, f, wP)
     wQ = basis(fP) == P ? wP : w .* basis(fP)
     wQ * coefficients(fP)
 end

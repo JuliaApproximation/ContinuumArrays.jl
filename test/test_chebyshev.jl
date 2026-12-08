@@ -38,6 +38,8 @@ Base.diff(T::Chebyshev, order...; dims=1) = T # not correct but just checks expa
 
 # This is wrong but just for tests
 QuasiArrays.layout_broadcasted(::Tuple{ExpansionLayout,Any}, ::typeof(*), a::ApplyQuasiVector{<:Any,typeof(*),<:Tuple{Chebyshev,Any}}, b::Chebyshev) = b * Matrix(I, 5, 5)
+# Also wrong: returns an operator, which is not a strided matrix, as for banded multiplication matrices
+QuasiArrays.layout_broadcasted(::Tuple{ExpansionLayout,Any}, ::typeof(*), a::ApplyQuasiVector{<:Any,typeof(*),<:Tuple{Chebyshev,AbstractVector{Int}}}, b::Chebyshev) = b * Diagonal(ones(5))
 
 # Not real root finding: a predicate whose "roots" are prescribed, for testing findfirst/findlast via findall_layout
 struct PrescribedRoots <: Function
@@ -201,6 +203,11 @@ ContinuumArrays.grid(::InfBlockedChebyshev, n::Integer) = chebyshevpoints(Float6
         @test f .* wT isa ApplyQuasiMatrix
         @test wT \ (f .* wT) == I # fake multiplication matrix
         @test (a .* wT)[0.1,:] ≈ w[0.1] * wT[0.1,:] # fake multiplication matrix
+        # also when M is an operator rather than strided
+        fi = T * [1; 2; zeros(Int, 3)]
+        @test fi .* T isa ApplyQuasiMatrix{<:Any,typeof(*),<:Tuple{Chebyshev,Diagonal}}
+        @test fi .* wT isa ApplyQuasiMatrix
+        @test wT \ (fi .* wT) == I # fake multiplication matrix
         # otherwise the broadcast is lazy
         @test f .* wT2 isa BroadcastQuasiMatrix
         @test (f .* wT2)[0.1,:] ≈ f[0.1] * wT2[0.1,:]
