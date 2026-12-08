@@ -204,6 +204,10 @@ ContinuumArrays.grid(::InfBlockedChebyshev, n::Integer) = chebyshevpoints(Float6
         # otherwise the broadcast is lazy
         @test f .* wT2 isa BroadcastQuasiMatrix
         @test (f .* wT2)[0.1,:] ≈ f[0.1] * wT2[0.1,:]
+        # vector-valued f does not commute with the weight so the broadcast is lazy
+        g = T * [[1.0,2], [3.0,4], zeros(2), zeros(2), zeros(2)]
+        @test g .* wT isa BroadcastQuasiMatrix
+        @test (g .* wT)[0.1,2] ≈ g[0.1] * wT[0.1,2]
     end
     @testset "Mapped" begin
         y = affine(0..1, x)
