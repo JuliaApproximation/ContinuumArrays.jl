@@ -48,6 +48,8 @@ unweighted(a::AbstractQuasiArray) = unweighted(MemoryLayout(a), a)
 ApplyStyle(::typeof(pinv), ::Type{<:Basis}) = LazyQuasiArrayApplyStyle()
 pinv(J::Basis) = apply(pinv,J)
 
+# overload for Legendre
+_all(::typeof(isone), ::Weight, ::Colon) = false
 
 function equals_layout(::AbstractBasisLayout, ::AbstractBasisLayout, A, B)
     axes(A) == axes(B) && throw(ArgumentError("Override == to compare bases of type $(typeof(A)) and $(typeof(B))"))
@@ -57,6 +59,7 @@ end
 equals_layout(::SubBasisLayouts, ::SubBasisLayouts, A::SubQuasiArray, B::SubQuasiArray) = parentindices(A) == parentindices(B) && parent(A) == parent(B)
 equals_layout(::MappedBasisLayouts, ::MappedBasisLayouts, A::SubQuasiArray, B::SubQuasiArray) = parentindices(A) == parentindices(B) && demap(A) == demap(B)
 equals_layout(::AbstractWeightedBasisLayout, ::AbstractWeightedBasisLayout, A, B) = weight(A) == weight(B) && unweighted(A) == unweighted(B)
+equals_layout(::AbstractWeightedBasisLayout, ::AbstractBasisLayout, A, B) = all(isone, weight(A)) && unweighted(A) == B
 
 for op in (:+, :-)
     @eval begin
@@ -689,19 +692,21 @@ function layout_broadcasted(::Tuple{ExpansionLayout{<:AbstractWeightedBasisLayou
 end
 
 # f .* (w .* P) == w .* (f .* P) for scalar-valued f, so if f .* P == P * M then f .* (w .* P) == (w .* P) * M
-function layout_broadcasted(lays::Tuple{ExpansionLayout,AbstractWeightedBasisLayout}, ::typeof(*), f, wP)
+layout_broadcasted(lays::Tuple{ExpansionLayout,AbstractWeightedBasisLayout}, ::typeof(*), f::AbstractQuasiVector{<:Number}, wP) =
+    expansion_broadcasted_mul_weighted(f, wP)
+
+function expansion_broadcasted_mul_weighted(f, wP)
     axes(f,1) == axes(wP,1) || throw(DimensionMismatch())
-    if eltype(f) <: Number
-        P = unweighted(wP)
-        fP = f .* P
-        fP isa ApplyQuasiMatrix{<:Any,typeof(*)} && first(fP.args) == P && return wP * coefficients(fP)
-    end
-    invoke(layout_broadcasted, Tuple{Tuple{ExpansionLayout,Any},typeof(*),Any,Any}, lays, *, f, wP)
+    P = unweighted(wP)
+    fP = f .* P
+    MemoryLayout(fP) isa ExpansionLayout || return layout_broadcasted((MemoryLayout(f), UnknownLayout()), *, f, wP)
+    wQ = basis(fP) == P ? wP : weight(wP) .* basis(fP)
+    wQ * coefficients(fP)
 end
 
 # disambiguate: unweighted(a) .* P uses the method above
-layout_broadcasted(lays::Tuple{ExpansionLayout{<:AbstractWeightedBasisLayout},AbstractWeightedBasisLayout}, ::typeof(*), a, P) =
-    invoke(layout_broadcasted, Tuple{Tuple{ExpansionLayout{<:AbstractWeightedBasisLayout},AbstractBasisLayout},typeof(*),Any,Any}, lays, *, a, P)
+layout_broadcasted(lays::Tuple{ExpansionLayout{<:AbstractWeightedBasisLayout},AbstractWeightedBasisLayout}, ::typeof(*), a::AbstractQuasiVector{<:Number}, P) =
+    expansion_broadcasted_mul_weighted(a, P)
 
 # function layout_broadcasted(::Tuple{PolynomialLayout,MappedBasisLayouts}, ::typeof(*), x, P)
 #     axes(a,1) == axes(P,1) || throw(DimensionMismatch())
