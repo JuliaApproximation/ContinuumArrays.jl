@@ -688,6 +688,21 @@ function layout_broadcasted(::Tuple{ExpansionLayout{<:AbstractWeightedBasisLayou
     w .* uP
 end
 
+# f .* (w .* P) == w .* (f .* P) for scalar-valued f, so if f .* P == P * M then f .* (w .* P) == (w .* P) * M
+function layout_broadcasted(lays::Tuple{ExpansionLayout,AbstractWeightedBasisLayout}, ::typeof(*), f, wP)
+    axes(f,1) == axes(wP,1) || throw(DimensionMismatch())
+    if eltype(f) <: Number
+        P = unweighted(wP)
+        fP = f .* P
+        fP isa ApplyQuasiMatrix{<:Any,typeof(*)} && first(fP.args) == P && return wP * coefficients(fP)
+    end
+    invoke(layout_broadcasted, Tuple{Tuple{ExpansionLayout,Any},typeof(*),Any,Any}, lays, *, f, wP)
+end
+
+# disambiguate: unweighted(a) .* P uses the method above
+layout_broadcasted(lays::Tuple{ExpansionLayout{<:AbstractWeightedBasisLayout},AbstractWeightedBasisLayout}, ::typeof(*), a, P) =
+    invoke(layout_broadcasted, Tuple{Tuple{ExpansionLayout{<:AbstractWeightedBasisLayout},AbstractBasisLayout},typeof(*),Any,Any}, lays, *, a, P)
+
 # function layout_broadcasted(::Tuple{PolynomialLayout,MappedBasisLayouts}, ::typeof(*), x, P)
 #     axes(a,1) == axes(P,1) || throw(DimensionMismatch())
 #     wQ,c = arguments(a)

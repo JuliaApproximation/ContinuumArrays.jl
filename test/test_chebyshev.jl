@@ -195,6 +195,15 @@ ContinuumArrays.grid(::InfBlockedChebyshev, n::Integer) = chebyshevpoints(Float6
 
         a = wT / wT \ @.(exp(x) / sqrt(1-x^2))
         @test wT \ (a .* T) == I # fake multiplication matrix
+
+        # f .* wT == wT * M when f .* T == T * M
+        f = T * [1.0; 2; zeros(3)]
+        @test f .* wT isa ApplyQuasiMatrix
+        @test wT \ (f .* wT) == I # fake multiplication matrix
+        @test (a .* wT)[0.1,:] ≈ w[0.1] * wT[0.1,:] # fake multiplication matrix
+        # otherwise the broadcast is lazy
+        @test f .* wT2 isa BroadcastQuasiMatrix
+        @test (f .* wT2)[0.1,:] ≈ f[0.1] * wT2[0.1,:]
     end
     @testset "Mapped" begin
         y = affine(0..1, x)
