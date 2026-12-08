@@ -692,20 +692,25 @@ function layout_broadcasted(::Tuple{ExpansionLayout{<:AbstractWeightedBasisLayou
 end
 
 # f .* (w .* P) == w .* (f .* P) for scalar-valued f, so if f .* P == P * M then f .* (w .* P) == (w .* P) * M
-layout_broadcasted(lays::Tuple{ExpansionLayout,AbstractWeightedBasisLayout}, ::typeof(*), f::AbstractQuasiVector{<:Number}, wP) =
+layout_broadcasted(lays::Tuple{ExpansionLayout,AbstractWeightedBasisLayout}, ::typeof(*), f, wP) =
     expansion_broadcasted_mul_weighted(f, wP)
+
+broadcastmulcommutes(::AbstractQuasiArray{<:Number}, ::AbstractQuasiArray{<:Number}) = true
+broadcastmulcommutes(_, _) = false
 
 function expansion_broadcasted_mul_weighted(f, wP)
     axes(f,1) == axes(wP,1) || throw(DimensionMismatch())
+    w = weight(wP)
+    broadcastmulcommutes(f, w)|| return layout_broadcasted((MemoryLayout(f), UnknownLayout()), *, f, wP)
     P = unweighted(wP)
     fP = f .* P
     MemoryLayout(fP) isa ExpansionLayout || return layout_broadcasted((MemoryLayout(f), UnknownLayout()), *, f, wP)
-    wQ = basis(fP) == P ? wP : weight(wP) .* basis(fP)
+    wQ = basis(fP) == P ? wP : w .* basis(fP)
     wQ * coefficients(fP)
 end
 
 # disambiguate: unweighted(a) .* P uses the method above
-layout_broadcasted(lays::Tuple{ExpansionLayout{<:AbstractWeightedBasisLayout},AbstractWeightedBasisLayout}, ::typeof(*), a::AbstractQuasiVector{<:Number}, P) =
+layout_broadcasted(lays::Tuple{ExpansionLayout{<:AbstractWeightedBasisLayout},AbstractWeightedBasisLayout}, ::typeof(*), a, P) =
     expansion_broadcasted_mul_weighted(a, P)
 
 # function layout_broadcasted(::Tuple{PolynomialLayout,MappedBasisLayouts}, ::typeof(*), x, P)
