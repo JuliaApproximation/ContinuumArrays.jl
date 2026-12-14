@@ -538,3 +538,58 @@ ContinuumArrays.expandsexactly(::Chebyshev, ::Union{Number,Inclusion}) = true
     @test MemoryLayout(-h) isa ExpansionLayout
     @test (-h)[0.3] ≈ -1
 end
+
+using StaticArrays: SVector
+
+"""
+A vector-valued basis with columns `[T_k, 0]` and `[0, T_k]` for `T = Chebyshev(n)`, for testing `dot`.
+"""
+struct VectorChebyshev <: Basis{SVector{2,Float64}}
+    n::Int
+end
+Base.:(==)(V::VectorChebyshev, W::VectorChebyshev) = V.n == W.n
+Base.axes(V::VectorChebyshev) = (Inclusion(-1..1), Base.OneTo(2V.n))
+Base.getindex(V::VectorChebyshev, x::Float64, j::Int) = (t = Chebyshev(V.n)[x, (j+1)÷2]; isodd(j) ? SVector(t, 0.0) : SVector(0.0, t))
+
+# This is wrong but just for tests: when dot.(𝐚, V) is an expansion in Chebyshev, so should dot.(𝐚, V * c) be
+QuasiArrays.layout_broadcasted(::Tuple{ExpansionLayout,Any}, ::typeof(dot), 𝐚::ApplyQuasiVector{<:Any,typeof(*),<:Tuple{VectorChebyshev,Any}}, V::VectorChebyshev) = Chebyshev(V.n) * Matrix(I, V.n, 2V.n)
+
+@testset "dot of expansions" begin
+    T = Chebyshev(5)
+    x = axes(T,1)
+    f = T * [1,2,3,0,0.]
+    g = T * [1im,2,0,0,0]
+    t = 0.3
+
+    @testset "scalar-valued" begin
+        # for real numbers dot is multiplication, which is faked above for Chebyshev
+        @test MemoryLayout(dot.(f, f)) isa ExpansionLayout
+        @test coefficients(dot.(f, f)) == coefficients(f .* f)
+        @test MemoryLayout(dot.(2, f)) isa ExpansionLayout
+        @test dot.(2, f)[t] ≈ 2f[t]
+        @test dot.(im, f)[t] ≈ -im*f[t]
+        # the first argument is conjugated
+        @test dot.(g, f)[t] ≈ conj(g[t])*f[t]
+        @test dot.(exp.(x), g)[t] ≈ exp(t)*g[t]
+    end
+
+    @testset "vector-valued" begin
+        V = VectorChebyshev(5)
+        𝐚 = V * [1, 2, 3, 4, 0, 0, 0, 0, 0, 0.]
+        c = [1im, 0, 2, 1, 0, 3, 0, 0, 0, 0]
+        𝐟 = V * c
+        # dot is linear in its second argument, so dot.(𝐚, V * c) == dot.(𝐚, V) * c
+        @test MemoryLayout(dot.(𝐚, 𝐟)) isa ExpansionLayout
+        @test basis(dot.(𝐚, 𝐟)) == T
+        @test coefficients(dot.(𝐚, 𝐟)) == Matrix(I, 5, 10) * c
+        𝐱 = SVector.(x, 1 .- x)
+        @test dot.(𝐱, 𝐟)[t] ≈ dot(𝐱[t], 𝐟[t])
+        @test dot.(Ref(SVector(1,2im)), 𝐟)[t] ≈ dot(SVector(1,2im), 𝐟[t])
+        @test_throws DimensionMismatch dot.(SVector.(Inclusion(0..1)), 𝐟)
+
+        # coefficients that are not numbers cannot be pulled out of dot
+        𝐠 = T * [SVector(1.,2.), SVector(3.,4.), SVector(0.,1.), SVector(0.,0.), SVector(0.,0.)]
+        @test MemoryLayout(dot.(𝐚, 𝐠)) isa LazyArrays.BroadcastLayout
+        @test dot.(𝐚, 𝐠)[t] ≈ dot(𝐚[t], 𝐠[t])
+    end
+end

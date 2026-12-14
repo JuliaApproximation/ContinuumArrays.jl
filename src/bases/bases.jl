@@ -629,6 +629,16 @@ layout_broadcasted(::Tuple{ScalarLayout,ExpansionLayout}, ::typeof(*), a, f) = b
 
 layout_broadcasted(lays::NTuple{2,ExpansionLayout}, ::typeof(*), f, g) = invoke(layout_broadcasted, Tuple{Tuple{Any,ExpansionLayout},typeof(*),Any,Any}, lays, *, f, g)
 
+# dot is linear in its second argument, so dot.(a, P * c) == dot.(a, P) * c when the coefficients c are numbers,
+# e.g. for vector-valued bases. For numbers dot(a, b) == conj(a) * b, which reduces to multiplication.
+function layout_broadcasted(lays::Tuple{Any,ExpansionLayout}, ::typeof(dot), a, f)
+    eltype(a) <: Number && eltype(f) <: Number && return (eltype(a) <: Real ? a : conj.(a)) .* f
+    P,c = basis(f), coefficients(f) # f may be a view such as a column of a matrix expansion
+    eltype(c) <: Number || return invoke(layout_broadcasted, Tuple{Any,Any,Vararg{Any}}, lays, dot, a, f)
+    isempty(axes(a)) || axes(a)[1] == axes(f)[1] || throw(DimensionMismatch()) # a may be a scalar such as Ref(𝐯)
+    dot.(a, P) * c
+end
+
 _commutes(_, f, a) = false
 _commutes(::typeof(*), f::AbstractQuasiVector{<:Number}, a::Union{Number,AbstractQuasiVector{<:Number}}) = true
 # multiplying by a function commutes unless both are array-valued (a may also be, e.g., a basis)
