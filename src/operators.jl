@@ -34,18 +34,24 @@ end
 
 macro simplify(qt)
     qt.head == :function || qt.head == :(=) || error("Must start with a function")
-    @assert qt.args[1].head == :call
-    if qt.args[1].args[1] == :(*)
+    sig = qt.args[1]
+    params = Any[]
+    while Meta.isexpr(sig, :where)
+        append!(params, sig.args[2:end])
+        sig = sig.args[1]
+    end
+    @assert Meta.isexpr(sig, :call)
+    if sig.args[1] == :(*)
         mat = qt.args[2]
-        @assert qt.args[1].args[2].head == :(::)
-        Aname,Atyp = qt.args[1].args[2].args
+        @assert sig.args[2].head == :(::)
+        Aname,Atyp = sig.args[2].args
         Aadj = adjtype(Atyp)
-        Bname,Btyp = qt.args[1].args[3].args
+        Bname,Btyp = sig.args[3].args
         Badj = adjtype(Btyp)
-        if length(qt.args[1].args) == 3
+        if length(sig.args) == 3
             ret = quote
-                ContinuumArrays.simplifiable(::typeof(*), A::$Atyp, B::$Btyp) = Val(true)
-                Base.@propagate_inbounds function ContinuumArrays.mul($Aname::$Atyp, $Bname::$Btyp)
+                ContinuumArrays.simplifiable(::typeof(*), ::$Atyp, ::$Btyp) where {$(params...)} = Val(true)
+                Base.@propagate_inbounds function ContinuumArrays.mul($Aname::$Atyp, $Bname::$Btyp) where {$(params...)}
                     @boundscheck ContinuumArrays.check_mul_axes($Aname, $Bname)
                     $mat
                 end
@@ -54,31 +60,31 @@ macro simplify(qt)
                 @assert Atyp ≠ Badj
                 ret = quote
                     $ret
-                    ContinuumArrays.simplifiable(::typeof(*), ::$Badj, A::$Aadj) = Val(true)
-                    Base.@propagate_inbounds ContinuumArrays.mul(Bc::$Badj, Ac::$Aadj) = ContinuumArrays.mul(Ac', Bc')'
+                    ContinuumArrays.simplifiable(::typeof(*), ::$Badj, ::$Aadj) where {$(params...)} = Val(true)
+                    Base.@propagate_inbounds ContinuumArrays.mul($Bname::$Badj, $Aname::$Aadj) where {$(params...)} = ContinuumArrays.mul($Aname', $Bname')'
                 end
             end
             
             esc(_callsite_linenums!(ret, __source__, mat))
         else
-            @assert length(qt.args[1].args) == 4
-            Cname,Ctyp = qt.args[1].args[4].args
+            @assert length(sig.args) == 4
+            Cname,Ctyp = sig.args[4].args
             esc(_callsite_linenums!(quote
-                ContinuumArrays.simplifiable(::typeof(*), ::$Atyp, ::$Btyp, ::$Ctyp) = Val(true)
-                function ContinuumArrays._simplify(::typeof(*), $Aname::$Atyp, $Bname::$Btyp, $Cname::$Ctyp)
+                ContinuumArrays.simplifiable(::typeof(*), ::$Atyp, ::$Btyp, ::$Ctyp) where {$(params...)} = Val(true)
+                function ContinuumArrays._simplify(::typeof(*), $Aname::$Atyp, $Bname::$Btyp, $Cname::$Ctyp) where {$(params...)}
                     $mat
                 end
-                Base.copy(M::ContinuumArrays.QMul3{<:$Atyp,<:$Btyp,<:$Ctyp}) = ContinuumArrays.simplify(M)
+                Base.copy($Aname::ContinuumArrays.QMul3{<:$Atyp,<:$Btyp,<:$Ctyp}) where {$(params...)} = ContinuumArrays.simplify($Aname)
             end, __source__, mat))
         end
-    elseif qt.args[1].args[1] == :(\)
+    elseif sig.args[1] == :(\)
         mat = qt.args[2]
-        @assert qt.args[1].args[2].head == :(::)
-        Aname,Atyp = qt.args[1].args[2].args
-        Bname,Btyp = qt.args[1].args[3].args
+        @assert sig.args[2].head == :(::)
+        Aname,Atyp = sig.args[2].args
+        Bname,Btyp = sig.args[3].args
         esc(_callsite_linenums!(quote
-            ContinuumArrays.simplifiable(::typeof(\), A::$Atyp, B::$Btyp) = Val(true)
-            Base.@propagate_inbounds function ContinuumArrays.ldiv($Aname::$Atyp, $Bname::$Btyp)
+            ContinuumArrays.simplifiable(::typeof(\), ::$Atyp, ::$Btyp) where {$(params...)} = Val(true)
+            Base.@propagate_inbounds function ContinuumArrays.ldiv($Aname::$Atyp, $Bname::$Btyp) where {$(params...)}
                 @boundscheck ContinuumArrays.check_ldiv_axes($Aname, $Bname)
                 $mat
             end
