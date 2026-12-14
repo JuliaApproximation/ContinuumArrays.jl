@@ -31,3 +31,23 @@ end
     @test ex.args[1] ≡ source
     @test body.args[1] == LineNumberNode(2, file)
 end
+
+struct SimplifyParamA{T} <: QuasiArrays.LazyQuasiMatrix{T} end
+struct SimplifyParamB{T} <: QuasiArrays.LazyQuasiMatrix{T} end
+Base.axes(::Union{SimplifyParamA,SimplifyParamB}) = (Base.OneTo(2), Base.OneTo(2))
+
+ContinuumArrays.@simplify function *(x::SimplifyParamA{A}, y::SimplifyParamB{A}) where A
+    one(A)
+end
+ContinuumArrays.@simplify \(x::SimplifyParamA{S}, y::SimplifyParamB{T}) where {T,S<:T} = zero(T)
+ContinuumArrays.@simplify *(x::SimplifyParamA{T}, y::SimplifyParamB{T}, z::SimplifyParamA{T}) where T = T(3)
+
+@testset "@simplify with type parameters" begin
+    a, b = SimplifyParamA{Float32}(), SimplifyParamB{Float32}()
+    @test simplifiable(*, a, b) === Val(true)
+    @test mul(a, b) === 1f0
+    @test mul(b', a') === 1f0
+    @test ldiv(a, b) === 0f0
+    @test simplifiable(*, a, b, a) === Val(true)
+    @test ContinuumArrays._simplify(*, a, b, a) === 3f0
+end
