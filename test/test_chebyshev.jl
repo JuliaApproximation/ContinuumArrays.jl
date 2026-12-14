@@ -592,4 +592,26 @@ QuasiArrays.layout_broadcasted(::Tuple{ExpansionLayout,Any}, ::typeof(dot), 𝐚
         @test MemoryLayout(dot.(𝐚, 𝐠)) isa LazyArrays.BroadcastLayout
         @test dot.(𝐚, 𝐠)[t] ≈ dot(𝐚[t], 𝐠[t])
     end
+
+    @testset "basis times an operator" begin
+        V = VectorChebyshev(5)
+        𝐚 = V * [1, 2, 3, 4, 0, 0, 0, 0, 0, 0.]
+        D = Bidiagonal(collect(1.0:10), fill(2.0, 9), :U) # an operator, which is not a strided matrix, as for gradients
+        G = ApplyQuasiMatrix(*, V, D)
+        @test MemoryLayout(G) isa ApplyLayout{typeof(*)}
+        # dot.(𝐚, V * D) == dot.(𝐚, V) * D, kept as a single product of the basis and an operator
+        @test dot.(𝐚, G) isa ApplyQuasiMatrix{<:Any,typeof(*),<:Tuple{Chebyshev,Any}}
+        @test basis(dot.(𝐚, G)) == T
+        @test coefficients(dot.(𝐚, G)) == Matrix(I, 5, 10) * D
+        @test_throws DimensionMismatch dot.(SVector.(Inclusion(0..1)), G)
+
+        # as D need not have finite columns, the broadcast is kept when dot.(𝐱, V) does not simplify
+        𝐱 = SVector.(x, 1 .- x)
+        @test dot.(𝐱, G) isa BroadcastQuasiMatrix
+        @test [dot.(𝐱, G)[t,j] for j in 1:3] ≈ [dot(𝐱[t], G[t,j]) for j in 1:3]
+
+        # for numbers dot is (conjugated) multiplication
+        H = ApplyQuasiMatrix(*, T, Bidiagonal(collect(1.0:5), fill(2.0, 4), :U))
+        @test [dot.(g, H)[t,j] for j in 1:3] ≈ conj(g[t]) * H[t, 1:3]
+    end
 end
