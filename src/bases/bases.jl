@@ -639,6 +639,19 @@ function layout_broadcasted(lays::Tuple{Any,ExpansionLayout}, ::typeof(dot), a, 
     dot.(a, P) * c
 end
 
+# similarly dot.(a, P * M) == dot.(a, P) * M for an operator M with numbers as entries, e.g. dot.(𝐛, grad(Q)) when the
+# gradient is a basis times an operator. As M need not have finite columns, this is only used when dot.(a, P)
+# simplifies to a basis times coefficients, and the result is kept as a single product of the basis and an operator.
+function layout_broadcasted(lays::Tuple{Any,ApplyLayout{typeof(*)}}, ::typeof(dot), a, B)
+    eltype(a) <: Number && eltype(B) <: Number && return (eltype(a) <: Real ? a : conj.(a)) .* B
+    P, Ms = first(arguments(B)), tail(arguments(B))
+    all(M -> eltype(M) <: Number, Ms) || return invoke(layout_broadcasted, Tuple{Any,Any,Vararg{Any}}, lays, dot, a, B)
+    isempty(axes(a)) || axes(a)[1] == axes(B)[1] || throw(DimensionMismatch())
+    aP = dot.(a, P)
+    isbasistimes(MemoryLayout(aP), aP) || return invoke(layout_broadcasted, Tuple{Any,Any,Vararg{Any}}, lays, dot, a, B)
+    ApplyQuasiArray(*, basis(aP), *(coefficients(aP), Ms...))
+end
+
 _commutes(_, f, a) = false
 _commutes(::typeof(*), f::AbstractQuasiVector{<:Number}, a::Union{Number,AbstractQuasiVector{<:Number}}) = true
 # multiplying by a function commutes unless both are array-valued (a may also be, e.g., a basis)
